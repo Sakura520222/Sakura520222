@@ -1,279 +1,221 @@
-"""Rebuild the README image with Python and Pillow: python scripts/build_profile.py."""
+"""Rebuild the README SVGs with Python and Pillow: python scripts/build_profile.py."""
 
-from base64 import b64decode, b64encode
+from base64 import b64encode
+from contextlib import ExitStack
 from io import BytesIO
+from math import ceil
 from pathlib import Path
-from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 
 from PIL import Image
 
-
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
-WIDTH = 800
-INSET = 30
-CONTENT_WIDTH = WIDTH - INSET * 2
-GAP = 15
-SVG_NAMESPACE = "http://www.w3.org/2000/svg"
+CARDS = ASSETS / "cards"
+CARD_WIDTH = 640
+MARGIN = 20
+GAP = 8
 
-
-GALLERY = (
-    (
-        "Sakura Tamaki", "はつゆきさくら", "snow",
-        (
-            ("tamaki-sakura-classroom",),
-            ("tamaki-sakura-snowmen", "tamaki-sakura-graduation"),
-            ("tamaki-sakura-strawberry", "tamaki-sakura-pajamas"),
-            ("tamaki-sakura-christmas", "tamaki-sakura-karaoke"),
-            ("tamaki-sakura-stage", "tamaki-sakura-summer"),
-            ("tamaki-sakura-bunny",),
-        ),
-    ),
-    (
-        "Yoshino Tomotake", "Senren＊Banka", "blossom",
-        (
-            ("tomotake-yoshino-01", "tomotake-yoshino-05"),
-            ("tomotake-yoshino-03", "tomotake-yoshino-06"),
-            ("tomotake-yoshino-04", "tomotake-yoshino-07"),
-            ("tomotake-yoshino-02", "tomotake-yoshino-08"),
-        ),
-    ),
-    (
-        "Murasame", "Senren＊Banka", "leaf",
-        (
-            ("murasame-03",),
-            ("murasame-01", "murasame-02"),
-        ),
-    ),
+SHOWCASES = (
+    ("enagi", "Harumi Ena", "Limelight Lemonade Jam", "#843d62", "#f5accd", "#fcf3f8", "#2c202d", (
+        "enagi-starlight",
+        "enagi-classroom-glance", "enagi-classroom-smile",
+        "enagi-street-performance", "enagi-title-ensemble",
+    )),
+    ("tamaki-sakura", "Tamaki Sakura", "Hatsuyuki Sakura", "#65508b", "#d7c0fa", "#f6f3fc", "#252138", (
+        "tamaki-sakura-classroom", "tamaki-sakura-snowmen",
+        "tamaki-sakura-graduation", "tamaki-sakura-strawberry",
+        "tamaki-sakura-pajamas", "tamaki-sakura-karaoke",
+        "tamaki-sakura-stage", "tamaki-sakura-summer",
+        "tamaki-sakura-christmas", "tamaki-sakura-bunny",
+    )),
+    ("tomotake-yoshino", "Tomotake Yoshino", "Senren＊Banka", "#8b4659", "#f7b4be", "#fdf4f3", "#302127", (
+        "tomotake-yoshino-01", "tomotake-yoshino-05",
+        "tomotake-yoshino-03", "tomotake-yoshino-06",
+        "tomotake-yoshino-04", "tomotake-yoshino-07",
+        "tomotake-yoshino-02", "tomotake-yoshino-08",
+    )),
+    ("murasame", "Murasame", "Senren＊Banka", "#3c6955", "#a9dfbd", "#f0f8f4", "#1b2a27", (
+        "murasame-01", "murasame-02",
+        "murasame-03",
+    )),
 )
 
-
-STYLE = """
-  svg {
-    --ink: #332742;
-    --muted: #574960;
-    --lavender: #6e5488;
-    --rose: #9a526d;
-    --sage: #476b5e;
-    --paper: #f8f4fa;
-    --spring: #f3f8f3;
-    --hero-start: #f8dfec;
-    --hero-end: #e5e9fa;
-    --cover-mat: #fff9fd;
-    --card: #fffdfd;
-    --line: #dfd4e4;
-    --image-edge: #000;
-    --flake: #fff;
-    --petal: #d977a2;
-    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Hiragino Sans", sans-serif;
-  }
-  text { fill: var(--ink); }
-  .title, .character {
-    font-family: "Songti SC", "Noto Serif CJK SC", SimSun, serif;
-    font-weight: 700;
-  }
-  .title { font-size: 59px; letter-spacing: 4px; }
-  .motto { font-size: 26px; letter-spacing: 3px; fill: var(--muted); }
-  .character { font-size: 42px; letter-spacing: 1px; }
-  .work { font-size: 25px; fill: var(--accent); }
-  .snow { --accent: var(--lavender); }
-  .blossom { --accent: var(--rose); }
-  .leaf { --accent: var(--sage); }
-  .accent { color: var(--accent); fill: currentColor; }
-  .card, .mat { stroke: var(--line); }
-  .card { fill: var(--card); }
-  .mat { fill: var(--cover-mat); }
-  .image-edge { fill: none; stroke: var(--image-edge); stroke-opacity: .1; }
-  .flake { fill: var(--flake); opacity: .82; animation: drift-snow var(--time) linear var(--delay) infinite; }
-  .petal { color: var(--petal); opacity: .58; animation: drift-petal var(--time) ease-in-out var(--delay) infinite; }
-  .wave { animation: roll-wave 12s cubic-bezier(.33,.28,.67,.72) infinite; }
-  .wave-back { animation-duration: 18s; animation-direction: reverse; opacity: .46; }
-  /* Each half-cycle advances half a wavelength. */
-  @keyframes roll-wave {
-    50% { transform: translateX(-240px); }
-    100% { transform: translateX(-480px); }
-  }
-  @keyframes drift-snow {
-    0% { opacity: 0; transform: translate(-5px, -13px); }
-    20%, 73% { opacity: .86; }
-    100% { opacity: 0; transform: translate(21px, 49px); }
-  }
-  @keyframes drift-petal {
-    0% { opacity: 0; transform: translate(-9px, -12px) rotate(-18deg); }
-    26%, 71% { opacity: .67; }
-    100% { opacity: 0; transform: translate(26px, 34px) rotate(58deg); }
-  }
-  @media (prefers-color-scheme: dark) {
-    .wave-back { opacity: .18; }
-    svg {
-      --ink: #f5eafa;
-      --muted: #e1d1e6;
-      --lavender: #d0b8ed;
-      --rose: #eda5be;
-      --sage: #a9d5b9;
-      --paper: #1f1829;
-      --spring: #1a2825;
-      --hero-start: #432640;
-      --hero-end: #262c48;
-      --cover-mat: #332a43;
-      --card: #2a2234;
-      --line: #4f3e5b;
-      --image-edge: #fff;
-      --flake: #e0dbff;
-      --petal: #efa0c4;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .wave, .flake, .petal { animation: none; }
-  }
-"""
+FONT = '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Hiragino Sans", sans-serif'
 
 
-DEFINITIONS = """
-  <linearGradient id="paper" x2="0" y2="1" gradientUnits="objectBoundingBox">
-    <stop stop-color="var(--paper)"/>
-    <stop offset="1" stop-color="var(--spring)"/>
-  </linearGradient>
-  <linearGradient id="hero" x1="0" y1="1" x2="1" y2="0">
-    <stop stop-color="var(--hero-start)"/>
-    <stop offset="1" stop-color="var(--hero-end)"/>
-  </linearGradient>
-  <path id="wave" d="M0 0q60 -11 120 -11t120 11 120 11 120 -11
-                      120 -11 120 11 120 11 120 -11
-                      120 -11 120 11 120 11 120 -11V48H0Z"/>
-  <path id="petal" d="M0 8C-6 5-7-2-3-8L0-6 3-8C7-2 6 5 0 8Z" fill="currentColor"/>
-  <g id="flower">
-    <use href="#petal" y="-7"/>
-    <use href="#petal" y="-7" transform="rotate(72)"/>
-    <use href="#petal" y="-7" transform="rotate(144)"/>
-    <use href="#petal" y="-7" transform="rotate(216)"/>
-    <use href="#petal" y="-7" transform="rotate(288)"/>
-    <circle r="2.2" fill="var(--card)"/>
-  </g>
-  <path id="snowflake" d="M0-13v26m-11.26-19.5 22.52 13m-22.52 0 22.52-13M-3-10l3 3 3-3m-3 17-3 3m3-3 3 3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9"/>
-  <path id="leaf" d="M-14 5C-11-10 4-14 14-12 13 2 4 13-11 11L6-4-14 9Z" fill="currentColor"/>
+def svg(width, height, title, style, body):
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"
+     viewBox="0 0 {width} {height}" role="img" aria-labelledby="title">
+<title id="title">{escape(title)}</title>
+<style>
+  svg {{ font-family: {FONT}; }}
+{style}
+</style>
+{body}
+</svg>
 """
 
 
 def image_data(image, max_size):
     image.thumbnail(max_size, Image.Resampling.LANCZOS)
     buffer = BytesIO()
-    image.save(buffer, "WEBP", quality=88, method=6, icc_profile=image.info.get("icc_profile"))
+    image.save(buffer, "WEBP", quality=86, method=6, icc_profile=image.info.get("icc_profile"))
     return "data:image/webp;base64," + b64encode(buffer.getvalue()).decode("ascii")
 
 
 def hero():
-    old_banner = ElementTree.parse(ASSETS / "profile-banner.svg")
-    portrait = old_banner.find(f".//{{{SVG_NAMESPACE}}}image").get("href")
-    with Image.open(BytesIO(b64decode(portrait.split(",", 1)[1]))) as source:
-        portrait_data = image_data(source, (760, 690))
-
-    snow = (
-        (39, 38, 3.2, 12, -2), (104, 41, 4, 11, -5), (246, 55, 2.4, 14, -1),
-        (360, 85, 3.8, 12, -8), (408, 193, 4.4, 10, -3), (720, 16, 2.8, 13, -6),
-        (428, 239, 3.0, 11, -9), (754, 221, 4, 15, -12), (32, 195, 2.5, 12, -9),
-    )
-    petals = ((377, 206, 0.65, 12, -4), (425, 40, 0.72, 15, -2), (738, 253, 0.74, 13, -8))
-    particles = [
-        f'<circle class="flake" cx="{x}" cy="{y}" r="{radius}" style="--time:{duration}s;--delay:{delay}s"/>'
-        for x, y, radius, duration, delay in snow
-    ]
-    particles.extend(
-        f'<g transform="translate({x} {y}) scale({scale})"><use class="petal" href="#petal" '
-        f'style="--time:{duration}s;--delay:{delay}s"/></g>'
-        for x, y, scale, duration, delay in petals
-    )
-    return f"""
-<g class="snow">
-  <defs><clipPath id="cover-frame"><rect x="454" y="28" width="311" height="243" rx="20"/></clipPath></defs>
-  <path d="M28 0H772A28 28 0 0 1 800 28V284H0V28A28 28 0 0 1 28 0Z" fill="url(#hero)"/>
-  <g aria-hidden="true">
-    <circle cx="587" cy="99" r="173" fill="var(--card)" opacity=".26"/>
-    <use class="wave wave-back" href="#wave" x="-120" y="254" fill="var(--flake)"/>
-    <use class="wave" href="#wave" y="268" fill="var(--paper)"/>
-    <path d="M45 95h76" stroke="var(--accent)" stroke-width="1" opacity=".55"/>
-    <use href="#flower" class="accent" transform="translate(137 95) scale(.52)" opacity=".76"/>
+    nickname = "CherrySakura"
+    with Image.open(ASSETS / "profile-avatar.webp") as avatar:
+        portrait = image_data(avatar, (440, 440))
+    style = """
+  svg { --ink: #342742; --sub: #654d71; --start: #ffe9f1; --end: #ebe9ff;
+        --line: #cdb5d2; --accent: #b44573; --violet: #7450b9; --glow: #c6a7f9;
+        --glint: #fff; --arrival: cubic-bezier(.16, 1, .3, 1);
+        --typing-cycle: 5s steps(7, end) .52s infinite both; }
+  .beam, .signature-caret { opacity: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    .heading { animation: enter-heading .66s var(--arrival) .12s both; }
+    .trace { animation: draw-trace .72s var(--arrival) .24s both; }
+    .beam { animation: cross-banner 8s ease-in-out infinite; }
+    .wash { animation: drift-wash 6s ease-in-out infinite alternate; }
+    .signature-reveal {
+      transform-origin: 268px 153px;
+      animation: type-signature var(--typing-cycle);
+    }
+    .signature-caret {
+      opacity: 1;
+      animation: move-caret var(--typing-cycle), blink-caret .85s step-end infinite;
+    }
+  }
+  @keyframes enter-heading {
+    from { transform: translate(-24px, 7px); opacity: 0; }
+    to { transform: translate(0, 0); opacity: 1; }
+  }
+  @keyframes draw-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes cross-banner {
+    0% { transform: translateX(0); opacity: 0; }
+    4% { transform: translateX(300px); opacity: .85; }
+    8% { transform: translateX(580px); opacity: .8; }
+    12% { transform: translateX(860px); opacity: .65; }
+    17%, 100% { transform: translateX(1200px); opacity: 0; }
+  }
+  @keyframes drift-wash {
+    from { transform: translate(0, 0); }
+    to { transform: translate(-78px, 30px); }
+  }
+  @keyframes type-signature {
+    0%, 87%, 100% { transform: scaleX(0); }
+    28%, 66% { transform: scaleX(1); }
+  }
+  @keyframes move-caret {
+    0%, 87%, 100% { transform: translateX(0); }
+    28%, 66% { transform: translateX(203px); }
+  }
+  @keyframes blink-caret { 50% { opacity: 0; } }
+  @media (prefers-color-scheme: dark) {
+    svg { --ink: #fff1fc; --sub: #e6caeb; --start: #45263b; --end: #262746;
+          --line: #805979; --accent: #ffacd2; --violet: #c4a5ff; --glow: #925ae4;
+          --glint: #ffc4ea; }
+  }"""
+    body = f"""
+<defs>
+  <linearGradient id="paper" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop stop-color="var(--start)"/>
+    <stop offset="1" stop-color="var(--end)"/>
+  </linearGradient>
+  <linearGradient id="ink" x2="100%" y2="0%">
+    <stop offset=".25" stop-color="var(--ink)"/>
+    <stop offset="1" stop-color="var(--violet)"/>
+  </linearGradient>
+  <linearGradient id="light" x2="100%" y2="0%">
+    <stop offset=".18" stop-color="var(--glint)" stop-opacity="0"/>
+    <stop offset=".6" stop-color="var(--glint)" stop-opacity=".55"/>
+    <stop offset="1" stop-color="var(--glint)" stop-opacity="0"/>
+  </linearGradient>
+  <radialGradient id="wash">
+    <stop stop-color="var(--glow)" stop-opacity=".68"/>
+    <stop offset="1" stop-color="var(--glow)" stop-opacity="0"/>
+  </radialGradient>
+  <clipPath id="banner-frame"><rect x=".5" y=".5" width="799" height="251" rx="25"/></clipPath>
+  <clipPath id="avatar-crop"><circle cx="144" cy="126" r="78"/></clipPath>
+  <clipPath id="signature-clip">
+    <rect class="signature-reveal" x="268" y="153" width="203" height="42"/>
+  </clipPath>
+</defs>
+<g clip-path="url(#banner-frame)" aria-hidden="true">
+  <rect width="800" height="252" fill="url(#paper)"/>
+  <ellipse class="wash" cx="727" cy="114" rx="277" ry="205" fill="url(#wash)"/>
+  <path d="M688 0h112v60L639 252H477Z" fill="var(--violet)" opacity=".09"/>
+  <path d="M750 0h50v104L676 252h-34Z" fill="var(--accent)" opacity=".13"/>
+  <path d="M722 12l-54 64m102-39-36 43m-45 97-53 63m-34-36-28 33"
+        fill="none" stroke="var(--violet)" stroke-width="2" stroke-linecap="round" opacity=".3"/>
+  <g class="beam">
+    <path d="M-232 0H8l-211 252h-240Z" fill="url(#light)"/>
+    <path d="M-58 5l-202 242M-35 14l-69 82" fill="none" stroke="var(--glint)"
+          stroke-width="2" stroke-linecap="round" opacity=".65"/>
   </g>
-  <rect class="mat" x="447" y="21" width="325" height="257" rx="26"/>
-  <image id="cover-art" x="454" y="28" width="311" height="243" preserveAspectRatio="xMidYMin slice"
-         clip-path="url(#cover-frame)" href="{portrait_data}"/>
-  <rect class="image-edge" x="454" y="28" width="311" height="243" rx="20"/>
-  <text class="title" x="43" y="164">车厘子小樱</text>
-  <text class="motto" lang="ja" x="46" y="216">初雪から桜まで</text>
-  <g aria-hidden="true">{''.join(particles)}</g>
-</g>"""
+</g>
+<rect x=".5" y=".5" width="799" height="251" rx="25" fill="none" stroke="var(--line)"/>
+<image x="66" y="48" width="156" height="156" clip-path="url(#avatar-crop)" href="{portrait}"/>
+<path class="trace" d="M267 89h51l8-8h20" fill="none" stroke="var(--accent)"
+      stroke-width="2" stroke-linecap="round" pathLength="1" stroke-dasharray="1" aria-hidden="true"/>
+<text class="heading" x="264" y="145" lang="en" font-size="48" font-weight="700"
+      letter-spacing="2" fill="url(#ink)">{nickname}</text>
+<text x="268" y="185" lang="ja" font-size="26" letter-spacing="3"
+      textLength="203" lengthAdjust="spacingAndGlyphs"
+      fill="var(--sub)" clip-path="url(#signature-clip)">初雪から桜まで</text>
+<path class="signature-caret" d="M271 163v26" stroke="var(--accent)" stroke-width="2"
+      stroke-linecap="round" aria-hidden="true"/>"""
+    return svg(800, 252, f"{nickname} · 初雪から桜まで", style, body)
 
 
-def section_heading(name, game, theme, y):
-    symbol = {"snow": "snowflake", "blossom": "flower", "leaf": "leaf"}[theme]
-    return f"""
-  <g class="{theme}">
-    <use href="#{symbol}" class="accent" transform="translate(50 {y + 26}) scale(.85)" aria-hidden="true"/>
-    <text class="character" lang="{'en' if name.isascii() else 'ja'}" x="76" y="{y + 40}">{escape(name)}</text>
-    <text class="work" lang="{'en' if game[0].isascii() else 'ja'}" x="{WIDTH - INSET}" y="{y + 37}" text-anchor="end">{escape(game)}</text>
-    <path d="M{INSET} {y + 58}H{WIDTH - INSET}" stroke="var(--line)"/>
-  </g>"""
+def gallery(artworks):
+    y = 100
+    content_width = CARD_WIDTH - 2 * MARGIN
+    first_pair = len(artworks) % 2
+    rows = [artworks[:1]] if first_pair else []
+    rows.extend(artworks[start:start + 2] for start in range(first_pair, len(artworks), 2))
+    tiles = []
+    for row in rows:
+        with ExitStack() as stack:
+            images = [stack.enter_context(Image.open(ASSETS / f"{name}.webp"))
+                      for name in row]
+            ratios = [image.width / image.height for image in images]
+            height = (content_width - GAP * (len(row) - 1)) / sum(ratios)
+            x = MARGIN
+            for image, ratio in zip(images, ratios):
+                width = height * ratio
+                bounds = f'x="{x:.2f}" y="{y:.2f}" width="{width:.2f}" height="{height:.2f}"'
+                data = image_data(image, (ceil(2 * width), ceil(2 * height)))
+                tiles.append(f'<image {bounds} preserveAspectRatio="xMidYMid meet" href="{data}"/>')
+                x += width + GAP
+        y += height + GAP
+    return "\n".join(tiles), ceil(y - GAP + MARGIN)
 
 
-def gallery_card(name, source, x, y, width, height):
-    frame = f"frame-{name}"
-    bounds = f'x="{x}" y="{y}" width="{width}" height="{height}"'
-    data = image_data(source, (round(width * 1.65), round(height * 1.65)))
-    return f"""
-  <g id="{name}">
-    <defs><clipPath id="{frame}"><rect {bounds} rx="15"/></clipPath></defs>
-    <rect class="card" {bounds} rx="15"/>
-    <image {bounds} clip-path="url(#{frame})"
-           preserveAspectRatio="none" href="{data}"/>
-    <rect class="image-edge" {bounds} rx="15"/>
-  </g>"""
-
-
-def gallery_row(artworks, y):
-    sources = [Image.open(ASSETS / f"{name}.webp") for name in artworks]
-    try:
-        aspects = [image.width / image.height for image in sources]
-        area = CONTENT_WIDTH - GAP * (len(artworks) - 1)
-        if len(artworks) == 1 and aspects[0] < 1.5:
-            area = min(area, 610)
-        height = round(area / sum(aspects))
-        widths = [round(height * aspect) for aspect in aspects[:-1]]
-        widths.append(area - sum(widths))
-        x = (WIDTH - area - GAP * (len(artworks) - 1)) // 2
-        cards = []
-        for name, source, width in zip(artworks, sources, widths):
-            cards.append(gallery_card(name, source, x, y, width, height))
-            x += width + GAP
-        return "".join(cards), y + height + GAP
-    finally:
-        for source in sources:
-            source.close()
+def showcase(name, work, accent, dark_accent, paper, dark_paper, artworks):
+    tiles, height = gallery(artworks)
+    style = f"""
+  svg {{ --paper: {paper}; --ink: #302338; --accent: {accent}; --line: {accent}; }}
+  @media (prefers-color-scheme: dark) {{
+    svg {{ --paper: {dark_paper}; --ink: #f9edf9; --accent: {dark_accent}; --line: {dark_accent}; }}
+  }}"""
+    body = f"""
+<rect x=".5" y=".5" width="{CARD_WIDTH - 1}" height="{height - 1}" rx="20" fill="var(--paper)"/>
+<rect x=".5" y=".5" width="{CARD_WIDTH - 1}" height="{height - 1}" rx="20"
+      fill="none" stroke="var(--line)" stroke-opacity=".35"/>
+<text x="24" y="49" lang="en" font-size="36" font-weight="700" fill="var(--ink)">{escape(name)}</text>
+<text x="24" y="82" lang="en" font-size="24" fill="var(--accent)">{escape(work)}</text>
+{tiles}"""
+    return svg(CARD_WIDTH, height, f"{name} · {work}", style, body)
 
 
 def main():
-    body = [hero()]
-    y = 308
-    for name, game, theme, rows in GALLERY:
-        body.append(section_heading(name, game, theme, y))
-        y += 73
-        for row in rows:
-            markup, y = gallery_row(row, y)
-            body.append(markup)
-        y += 28
-
-    height = y + 1
-    svg = f"""<svg xmlns="{SVG_NAMESPACE}" width="{WIDTH}" height="{height}" viewBox="0 0 {WIDTH} {height}"
-     role="img" aria-labelledby="profile-title">
-<title id="profile-title">车厘子小樱</title>
-<style>{STYLE}</style>
-<defs>{DEFINITIONS}</defs>
-<rect width="{WIDTH}" height="{height}" rx="28" fill="url(#paper)"/>
-{''.join(body)}
-</svg>
-"""
-    output = ASSETS / "profile.svg"
-    output.write_text(svg, encoding="utf-8", newline="\n")
-    print(f"{output.name}: {WIDTH} × {height}, {output.stat().st_size:,} bytes")
+    CARDS.mkdir(exist_ok=True)
+    (CARDS / "hero.svg").write_text(hero(), encoding="utf-8", newline="\n")
+    for slug, *details in SHOWCASES:
+        (CARDS / f"{slug}.svg").write_text(showcase(*details), encoding="utf-8", newline="\n")
+    print(f"Wrote the hero and {len(SHOWCASES)} character showcases")
 
 
 if __name__ == "__main__":
