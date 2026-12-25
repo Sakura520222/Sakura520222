@@ -75,11 +75,10 @@ def hero():
   .beam, .signature-caret { opacity: 0; }
   @media (prefers-reduced-motion: no-preference) {
     .heading { animation: enter-heading .66s var(--arrival) .12s both; }
-    .trace { animation: draw-trace .72s var(--arrival) .24s both; }
     .beam { animation: cross-banner 8s ease-in-out infinite; }
     .wash { animation: drift-wash 6s ease-in-out infinite alternate; }
     .signature-reveal {
-      transform-origin: 268px 153px;
+      transform-origin: 268px 130px;
       animation: type-signature var(--typing-cycle);
     }
     .signature-caret {
@@ -91,7 +90,6 @@ def hero():
     from { transform: translate(-24px, 7px); opacity: 0; }
     to { transform: translate(0, 0); opacity: 1; }
   }
-  @keyframes draw-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes cross-banner {
     0% { transform: translateX(0); opacity: 0; }
     4% { transform: translateX(300px); opacity: .85; }
@@ -139,7 +137,7 @@ def hero():
   <clipPath id="banner-frame"><rect x=".5" y=".5" width="799" height="251" rx="25"/></clipPath>
   <clipPath id="avatar-crop"><circle cx="144" cy="126" r="78"/></clipPath>
   <clipPath id="signature-clip">
-    <rect class="signature-reveal" x="268" y="153" width="203" height="42"/>
+    <rect class="signature-reveal" x="268" y="130" width="203" height="42"/>
   </clipPath>
 </defs>
 <g clip-path="url(#banner-frame)" aria-hidden="true">
@@ -157,14 +155,12 @@ def hero():
 </g>
 <rect x=".5" y=".5" width="799" height="251" rx="25" fill="none" stroke="var(--line)"/>
 <image x="66" y="48" width="156" height="156" clip-path="url(#avatar-crop)" href="{portrait}"/>
-<path class="trace" d="M267 89h51l8-8h20" fill="none" stroke="var(--accent)"
-      stroke-width="2" stroke-linecap="round" pathLength="1" stroke-dasharray="1" aria-hidden="true"/>
-<text class="heading" x="264" y="145" lang="en" font-size="48" font-weight="700"
+<text class="heading" x="264" y="122" lang="en" font-size="48" font-weight="700"
       letter-spacing="2" fill="url(#ink)">{nickname}</text>
-<text x="268" y="185" lang="ja" font-size="26" letter-spacing="3"
+<text x="268" y="162" lang="ja" font-size="26" letter-spacing="3"
       textLength="203" lengthAdjust="spacingAndGlyphs"
       fill="var(--sub)" clip-path="url(#signature-clip)">初雪から桜まで</text>
-<path class="signature-caret" d="M271 163v26" stroke="var(--accent)" stroke-width="2"
+<path class="signature-caret" d="M271 140v26" stroke="var(--accent)" stroke-width="2"
       stroke-linecap="round" aria-hidden="true"/>"""
     return svg(800, 252, f"{nickname} · 初雪から桜まで", style, body)
 
